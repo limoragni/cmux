@@ -145,7 +145,11 @@ extension Workspace {
             reconnectingSurfaceId = remoteReconnectTerminalSurfaceId(requestedSurfaceId: nil)
         }
         if configuration.preserveAfterTerminalExit {
-            let reattached = reattachPersistentRemotePTYPanels(requestedSurfaceId: surfaceId, restartEndedSessions: true)
+            let reattached = reattachPersistentRemotePTYPanels(
+                requestedSurfaceId: surfaceId,
+                restartEndedSessions: true,
+                includesLiveFailingAttaches: surfaceId == nil
+            )
             didRespawnTerminal = surfaceId.map(reattached.contains) ?? !reattached.isEmpty
         } else if let startupCommand = effectiveRemoteTerminalStartupCommand(from: configuration),
                   !startupCommand.isEmpty,
@@ -173,7 +177,13 @@ extension Workspace {
             if didRespawnTerminal || !shouldRespawnSurface { trackRemoteTerminalSurface(reconnectingSurfaceId) }
         }
         if reconnectingSurfaceId != nil, remoteConnectionState == .connected { return didRespawnTerminal }
-        guard remoteConnectionState != .connecting, remoteConnectionState != .reconnecting else { return didRespawnTerminal }
+        guard remoteConnectionState != .connecting, remoteConnectionState != .reconnecting else {
+            // A wedged coordinator is exactly when the user presses Reconnect: re-arm the
+            // policy instead of doing nothing. Healthy connections are left alone by
+            // resetReconnectPolicyLocked's shouldReconnect check.
+            forceRemoteSessionReconnectRetry(reason: "manual reconnect")
+            return didRespawnTerminal
+        }
         configureRemoteConnection(configuration, autoConnect: true)
         return didRespawnTerminal
     }
